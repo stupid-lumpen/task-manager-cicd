@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -64,7 +63,6 @@ public class TaskService {
                 .toList();
     }
 
-    // Намеренно слишком длинная строка для демонстрации правила LineLength (максимум 120 символов): xxxxxxxxxxxxxxxxxxxxxxxxxxx
     public Task findById(long id) {
         Task task = tasks.get(id);
         if (task == null) {

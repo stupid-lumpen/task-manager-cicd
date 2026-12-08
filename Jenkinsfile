@@ -34,6 +34,27 @@ pipeline {
             }
         }
 
+        // Индивидуальное задание (часть 1, вариант 8): проверка форматирования / статический анализ кода
+        stage('Static Analysis') {
+            steps {
+                echo 'Checkstyle: проверка форматирования и стиля исходного кода'
+                sh 'mvn -B -ntp checkstyle:check'
+            }
+            post {
+                always {
+                    // Публикация результатов в Warnings NG; при наличии замечаний сборка помечается как FAILURE
+                    recordIssues(
+                        tools: [checkStyle(pattern: 'target/checkstyle-result.xml')],
+                        qualityGates: [[threshold: 1, type: 'TOTAL', unstable: false]]
+                    )
+                    archiveArtifacts(
+                        artifacts: 'target/checkstyle-result.xml',
+                        allowEmptyArchive: true
+                    )
+                }
+            }
+        }
+
         stage('Build and Verify') {
             steps {
                 echo 'Запуск полной проверки проекта'

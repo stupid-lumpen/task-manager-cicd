@@ -13,6 +13,11 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
+    triggers {
+        // Опрос Git каждые ~2 минуты (в методичке — SCM Polling, раздел 8.3)
+        pollSCM('H/2 * * * *')
+    }
+
     stages {
         stage('Checkout') {
             steps {

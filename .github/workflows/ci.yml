@@ -1,0 +1,201 @@
+name: Java Application CI
+
+# --------------------------------------------------
+# События, запускающие Workflow
+# --------------------------------------------------
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - main
+  # Индивидуальное задание (часть 2, вариант 8): ручной запуск с выбором режима тестирования
+  workflow_dispatch:
+    inputs:
+      test_mode:
+        description: 'Режим тестирования'
+        required: true
+        type: choice
+        default: FULL
+        options:
+          - FULL
+          - UNIT_ONLY
+          - INTEGRATION_ONLY
+
+# Минимальные права GITHUB_TOKEN
+permissions:
+  contents: read
+
+# Отмена устаревших запусков той же ветки
+concurrency:
+  group: java-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ==================================================
+  # Индивидуальное задание (часть 1, вариант 8):
+  # статический анализ / проверка форматирования (Checkstyle)
+  # ==================================================
+  static-analysis:
+    name: Static analysis (Checkstyle)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Checkstyle check
+        run: mvn -B -ntp checkstyle:check
+
+      - name: Upload Checkstyle report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: checkstyle-report
+          path: target/checkstyle-result.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  # ==================================================
+  # Основное задание: сборка и тестирование на Windows runner
+  # ==================================================
+  verify:
+    name: Build, unit and integration tests
+    needs: static-analysis
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Show toolchain
+        shell: pwsh
+        run: |
+          java -version
+          mvn -version
+          git --version
+
+      # Режим тестирования -> флаги Maven (skipUTs / skipITs, см. pom.xml).
+      # При push и pull_request inputs.test_mode пуст, поэтому используется FULL.
+      - name: Select test mode
+        id: mode
+        shell: pwsh
+        env:
+          TEST_MODE: ${{ inputs.test_mode }}
+        run: |
+          $mode = $env:TEST_MODE
+          if ([string]::IsNullOrEmpty($mode)) { $mode = 'FULL' }
+          switch ($mode) {
+            'UNIT_ONLY'        { $flags = '-DskipITs=true' }
+            'INTEGRATION_ONLY' { $flags = '-DskipUTs=true' }
+            default            { $flags = '' }
+          }
+          Write-Host "Test mode: $mode; Maven flags: '$flags'"
+          "mode=$mode"   | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "flags=$flags" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build and verify
+        shell: pwsh
+        env:
+          MVN_FLAGS: ${{ steps.mode.outputs.flags }}
+        run: |
+          $extra = @()
+          if ($env:MVN_FLAGS) { $extra = $env:MVN_FLAGS -split ' ' }
+          mvn -B -ntp clean verify @extra
+
+      # Формирование отчётов выполняется и при неуспешной сборке.
+      - name: Generate Surefire HTML report
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'target/surefire-reports') {
+            mvn -B -ntp surefire-report:report-only
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          } else {
+            Write-Host 'Surefire reports are absent.'
+          }
+
+      - name: Generate JaCoCo HTML report
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path 'target/jacoco.exec') {
+            mvn -B -ntp jacoco:report
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          } else {
+            Write-Host 'JaCoCo execution data is absent.'
+          }
+
+      # Сводка запуска: режим, количество тестов, контрольная сумма JAR
+      - name: Job summary
+        if: always()
+        shell: pwsh
+        env:
+          TEST_MODE_USED: ${{ steps.mode.outputs.mode }}
+        run: |
+          $lines = @('## Результаты проверки', '', "**Режим тестирования:** $env:TEST_MODE_USED", '')
+          $lines += '| Набор тестов | Тестов | Падений | Ошибок | Пропущено |'
+          $lines += '|---|---|---|---|---|'
+          foreach ($dir in 'surefire-reports', 'failsafe-reports') {
+            $files = Get-ChildItem "target/$dir/TEST-*.xml" -ErrorAction SilentlyContinue
+            if (-not $files) {
+              $lines += "| $dir | не выполнялись | - | - | - |"
+              continue
+            }
+            $t = 0; $f = 0; $e = 0; $s = 0
+            foreach ($file in $files) {
+              [xml]$x = Get-Content $file.FullName
+              $t += [int]$x.testsuite.tests; $f += [int]$x.testsuite.failures
+              $e += [int]$x.testsuite.errors; $s += [int]$x.testsuite.skipped
+            }
+            $lines += "| $dir | $t | $f | $e | $s |"
+          }
+          $jar = 'target/task-manager-cicd-1.0.0.jar'
+          if (Test-Path $jar) {
+            $hash = (Get-FileHash $jar -Algorithm SHA256).Hash.ToLower()
+            $lines += ''
+            $lines += "**JAR SHA-256:** ``$hash``"
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $lines | ForEach-Object { Write-Host $_ }
+
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-windows
+          path: |
+            target/surefire-reports/**
+            target/failsafe-reports/**
+            target/site/surefire-report.html
+            target/site/jacoco/**
+          if-no-files-found: warn
+          retention-days: 7
+
+      # JAR публикуется только при успешном выполнении Job.
+      - name: Upload executable JAR
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: task-manager-jar
+          path: target/task-manager-cicd-1.0.0.jar
+          if-no-files-found: error
+          retention-days: 7

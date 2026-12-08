@@ -85,6 +85,27 @@
                 <version>${surefire.version}</version>
             </plugin>
 
+            <!-- Статический анализ / проверка форматирования: mvn checkstyle:check (отдельная стадия Jenkins) -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-checkstyle-plugin</artifactId>
+                <version>3.6.0</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>com.puppycrawl.tools</groupId>
+                        <artifactId>checkstyle</artifactId>
+                        <version>10.21.0</version>
+                    </dependency>
+                </dependencies>
+                <configuration>
+                    <configLocation>config/checkstyle/checkstyle.xml</configLocation>
+                    <includeTestSourceDirectory>true</includeTestSourceDirectory>
+                    <consoleOutput>true</consoleOutput>
+                    <failOnViolation>true</failOnViolation>
+                    <violationSeverity>warning</violationSeverity>
+                </configuration>
+            </plugin>
+
             <!-- Покрытие кода: данные собираются и для Surefire, и для Failsafe в target/jacoco.exec -->
             <plugin>
                 <groupId>org.jacoco</groupId>

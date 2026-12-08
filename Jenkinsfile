@@ -52,10 +52,10 @@ pipeline {
             post {
                 always {
                     // Публикация результатов в Warnings NG; при наличии замечаний сборка помечается как FAILURE
-                    // ignoreFailedBuilds: false — иначе Warnings NG пропускает запись при уже неуспешной сборке
+                    // enabledForFailure: true — иначе Warnings NG пропускает запись при уже неуспешной сборке
                     recordIssues(
                         tools: [checkStyle(pattern: 'target/checkstyle-result.xml')],
-                        ignoreFailedBuilds: false,
+                        enabledForFailure: true,
                         qualityGates: [[threshold: 1, type: 'TOTAL', unstable: false]]
                     )
                     archiveArtifacts(
